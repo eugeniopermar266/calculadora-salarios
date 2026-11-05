@@ -15,7 +15,7 @@ const ProyectoContext = createContext(null); // v45: proyecto activo (id, nombre
 // 2027: pendiente de publicación oficial — añadir aquí cuando se publique.
 
 // v57: versión visible de la app (banner, login, selector de proyecto)
-const APP_VERSION = "v177";
+const APP_VERSION = "v178";   // v178: arreglo del Excel de nómina en 40H
 
 // v167: jornadas especiales y festivos trabajados NO suman en el PDF del
 // trabajador: dependen de que ese día se decida trabajar, así que no están
@@ -4100,8 +4100,12 @@ function App45({ modoTab = "iruna45" }) {
     r += 3;
 
     // Fila destacada, cuadrada con los bloques de arriba
-    const [a1, a2] = spansRef[0], [b1, b2] = spansRef[1];
-    const [d1, d2] = spansRef[refs.length - 2], [e1, e2] = spansRef[refs.length - 1];
+    // v178: en 40H solo hay 3 bloques y "SALARIO EN CONTRATO" caía en el mismo
+    // hueco que el importe de TOTAL MES → error al combinar celdas y no se
+    // descargaba nada. En 40H esta fila se reparte en 4 huecos propios.
+    const spansDest = refs.length >= 4 ? spansRef : repartir(NCOL, 4);
+    const [a1, a2] = spansDest[0], [b1, b2] = spansDest[1];
+    const [d1, d2] = spansDest[2], [e1, e2] = spansDest[3];
     ws.getRow(r).height = 22;
     texto(r, a1, a2, es40h ? "TOTAL MES 40H" : "TOTAL MES 45H TODO INCLUIDO",
       { font: SANS, size: 10, bold: true, fill: C_DEST, align: "right", bord: borde(C_AZUL_B) });
