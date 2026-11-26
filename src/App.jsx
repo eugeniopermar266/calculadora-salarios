@@ -15,7 +15,7 @@ const ProyectoContext = createContext(null); // v45: proyecto activo (id, nombre
 // 2027: pendiente de publicación oficial — añadir aquí cuando se publique.
 
 // v57: versión visible de la app (banner, login, selector de proyecto)
-const APP_VERSION = "v178";   // v178: arreglo del Excel de nómina en 40H
+const APP_VERSION = "v179";   // v179: cálculo inverso semanal (vacaciones, finiquito, 40H)
 
 // v167: jornadas especiales y festivos trabajados NO suman en el PDF del
 // trabajador: dependen de que ese día se decida trabajar, así que no están
@@ -3779,15 +3779,45 @@ function App45({ modoTab = "iruna45" }) {
   const FACTOR_HX = FACTOR_BASE / 30 * 7 / 40 * 1.5;
 
   const K_BASE_45 = FACTOR_BASE * (1 + 1/DIVISOR_VAC + FACTOR_INDEM_DIA/30);
+  // v179: cálculo inverso por objetivo semanal. El objetivo €/semana incluye
+  // SIEMPRE vacaciones (descontando las disfrutadas) e indemnización, también
+  // con "Finiquito aparte". Funciona en 45H y en 40H. En 40H no cuentan horas
+  // extra. Jornadas especiales, festivos y over 45h quedan fuera (eventuales).
+  // K_total = lo que cobra el trabajador en todo el período por cada 1 € de
+  // salario pactado, con las mismas reglas que la tabla de meses.
   const p45Inverso = (() => {
-    if (!p || !modoInverso45 || !(horasRef > 0)) return null;
-    const divRef = 1 + FACTOR_HX * horasRef;
-    const K_total = p.desglose.reduce((sum, d, i) => {
-      const H = horasPorMes[i] || 0;
-      const k = Math.max((d.fraccion * K_BASE_45 + FACTOR_HX * H) / divRef, d.fraccion);
-      return sum + k;
-    }, 0);
-    if (K_total <= 0) return null;
+    if (!p || !modoInverso45) return null;
+    const vdDias = (i) => vacDiasPorMes[i] || 0;
+    let K_total;
+    if (es40h) {
+      // v179: 40H — mismo divisor y factor de indemnización que la tabla
+      const fIndem40 = esFijoDiscontinuo ? FACTOR_INDEM_FIJO_DISC : FACTOR_INDEM_DIA;
+      const div40 = finiquitoAparte
+        ? (1 + 1/DIVISOR_VAC)
+        : (1 + 1/DIVISOR_VAC + fIndem40/30);
+      const kMesBruto = 1 + 1/DIVISOR_VAC + fIndem40/30;   // base + vac + indem por mes completo
+      K_total = p.desglose.reduce((sum, d, i) =>
+        sum + (d.fraccion * kMesBruto - vdDias(i) / 30) / div40, 0);
+    } else {
+      if (!(horasRef > 0)) return null;
+      const divRef = 1 + FACTOR_HX * horasRef;
+      // v179: con "Finiquito aparte" la indemnización no cuenta para el Plus de
+      // Actividad, pero se paga al final: se suma aparte.
+      const kNat = finiquitoAparte ? FACTOR_BASE * (1 + 1/DIVISOR_VAC) : K_BASE_45;
+      const kIndemAparte = finiquitoAparte ? FACTOR_BASE * FACTOR_INDEM_DIA / 30 : 0;
+      K_total = p.desglose.reduce((sum, d, i) => {
+        // v179: mismas horas que la tabla (si el mes está vacío, L-V × 5)
+        const v = horasPorMes[i];
+        const H = (v === undefined || v === null || v === "")
+          ? Math.round((d.semanasLaborables || 0) * 5)
+          : (v || 0);
+        const k = Math.max((d.fraccion * kNat + FACTOR_HX * H) / divRef, d.fraccion)
+                + (d.fraccion * kIndemAparte) / divRef
+                - (FACTOR_BASE / 30 * vdDias(i)) / divRef;
+        return sum + k;
+      }, 0);
+    }
+    if (!(K_total > 0)) return null;
     return (objetivoSemanal45 * p.semanasTotales) / K_total;
   })();
   const salario45efectivo = modoInverso45 && p45Inverso ? p45Inverso : (Number(salario45) || 0);
@@ -3806,7 +3836,7 @@ function App45({ modoTab = "iruna45" }) {
     ? (1 + 1/DIVISOR_VAC)                              // v90: sin indem
     : (1 + 1/DIVISOR_VAC + factorIndemActivo/30);       // comportamiento actual
   const baseRef    = es40h
-    ? (Number(salario45) || 0) / DIVISOR_40H_ACTIVO
+    ? salario45efectivo / DIVISOR_40H_ACTIVO   // v179: antes Number(salario45); igual salvo con cálculo inverso
     : p40ref * FACTOR_BASE;
   const vacRef     = baseRef / DIVISOR_VAC;
   const indemRef   = (baseRef / 30) * factorIndemActivo;
