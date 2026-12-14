@@ -15,7 +15,7 @@ const ProyectoContext = createContext(null); // v45: proyecto activo (id, nombre
 // 2027: pendiente de publicación oficial — añadir aquí cuando se publique.
 
 // v57: versión visible de la app (banner, login, selector de proyecto)
-const APP_VERSION = "v180";   // v180: salario calculado del inverso en perfiles guardados y precios over45/festivo45
+const APP_VERSION = "v181";   // v181: seguro de vida como coste de empresa
 
 // v167: jornadas especiales y festivos trabajados NO suman en el PDF del
 // trabajador: dependen de que ese día se decida trabajar, así que no están
@@ -8476,6 +8476,11 @@ function CosteEmpresa() {
   // Si se desactiva: primer mes = 26€ (solo nómina)
   const [firmaContrato, setFirmaContrato] = useState(true);
   const [incluirGestoria, setIncluirGestoria] = useState(false); // v78: por defecto OFF, la gestoría aparece pero no suma al total
+  // v181: seguro de vida pagado por la empresa. El trabajador no lo cobra, pero COTIZA
+  // (entra en las bases de SS, IMEI y Solidaridad). Importe €/mes × fracción del mes.
+  // No se guarda con el perfil (igual que gestoría). Independiente del Plus Seguro de Vida.
+  const [seguroVidaEmp, setSeguroVidaEmp] = useState("");            // v181: string para input
+  const [incluirSeguroVida, setIncluirSeguroVida] = useState(true);  // v181: por defecto ON
 
   // Importe exento por baja médica (no suma a base SS/IMEI/Solidaridad)
   const [bajaActiva, setBajaActiva] = useState(false);
@@ -8682,8 +8687,12 @@ function CosteEmpresa() {
       const aplicaExencion = bajaActiva && importeExentoNum > 0 && claveMes && mesesExentos[claveMes];
       const exentoMes = aplicaExencion ? importeExentoNum : 0;
 
+      // v181: seguro de vida empresa del mes (si está desactivado, no cotiza ni suma)
+      const seguroVidaEmpMes = (parseFloat(seguroVidaEmp) || 0) * (Number(mes.fraccion) || 0);
+      const seguroVidaEmpAplicado = incluirSeguroVida ? seguroVidaEmpMes : 0;
+
       const ce = calcularCosteEmpresaMes({
-        total,
+        total: total + seguroVidaEmpAplicado,   // v181: cotiza
         vacaciones: mes.vac40 || 0,
         vacDisfrutadas: mes.vdShow || 0,
         indem: mes.indem40 || 0,
@@ -8722,6 +8731,8 @@ function CosteEmpresa() {
         totalBruto: total,          // v83: total bruto (base SS, por si se necesita)
         // Coste empresa
         ...ce,
+        seguroVidaEmp: seguroVidaEmpMes,                                   // v181
+        totalCosteEmpresa: ce.totalCosteEmpresa + seguroVidaEmpAplicado,   // v181
       };
     });
 
@@ -8747,8 +8758,9 @@ function CosteEmpresa() {
       solidaridad: acc.solidaridad + f.solidaridad,
       irpfVivienda: acc.irpfVivienda + f.irpfVivienda,
       gestoria: acc.gestoria + f.gestoria,
+      seguroVidaEmp: acc.seguroVidaEmp + (f.seguroVidaEmp || 0),   // v181
       totalCosteEmpresa: acc.totalCosteEmpresa + f.totalCosteEmpresa,
-    }), { base: 0, vac: 0, indem: 0, hx: 0, plusAct: 0, festivos: 0, jeImporte: 0, jeDias: 0, coche: 0, vivienda: 0, seguroVida: 0, comida: 0, total: 0, exento: 0, ssPrincipal: 0, ssVacaciones: 0, ssHorasExtra: 0, imei: 0, solidaridad: 0, irpfVivienda: 0, gestoria: 0, totalCosteEmpresa: 0 });
+    }), { base: 0, vac: 0, indem: 0, hx: 0, plusAct: 0, festivos: 0, jeImporte: 0, jeDias: 0, coche: 0, vivienda: 0, seguroVida: 0, comida: 0, total: 0, exento: 0, ssPrincipal: 0, ssVacaciones: 0, ssHorasExtra: 0, imei: 0, solidaridad: 0, irpfVivienda: 0, gestoria: 0, seguroVidaEmp: 0, totalCosteEmpresa: 0 });
 
     return { filas, totales, totalBruto: totales.total };
   };
@@ -8800,19 +8812,19 @@ function CosteEmpresa() {
     lines.push([""].join(sep));
 
     lines.push(["COSTE EMPRESA (mensual)"].join(sep));
-    lines.push(["Mes","SS Principal (33,35%)","SS Vacaciones (33,35%)","SS H.Extra (27%)","IMEI (0,75%)","Solidaridad","IRPF Vivienda","Gestoria","Exento aplicado","TOTAL Coste Empresa"].join(sep));
+    lines.push(["Mes","SS Principal (33,35%)","SS Vacaciones (33,35%)","SS H.Extra (27%)","IMEI (0,75%)","Solidaridad","IRPF Vivienda","Gestoria","Seguro Vida empresa","Exento aplicado","TOTAL Coste Empresa"].join(sep));   // v181
     filas.forEach(f => {
       lines.push([
         f.mes + (f.esCompleto ? "" : ` (${f.desde}-${f.hasta})`),
         dec(f.ssPrincipal), dec(f.ssVacaciones), dec(f.ssHorasExtra),
         dec(f.imei), dec(f.solidaridad), dec(f.irpfVivienda),
-        dec(f.gestoria), dec(f.exento || 0), dec(f.totalCosteEmpresa),
+        dec(f.gestoria), dec(incluirSeguroVida ? (f.seguroVidaEmp || 0) : 0), dec(f.exento || 0), dec(f.totalCosteEmpresa),   // v181
       ].join(sep));
     });
     lines.push([
       "TOTAL", dec(totales.ssPrincipal), dec(totales.ssVacaciones), dec(totales.ssHorasExtra),
       dec(totales.imei), dec(totales.solidaridad), dec(totales.irpfVivienda),
-      dec(totales.gestoria), dec(totales.exento || 0), dec(totales.totalCosteEmpresa),
+      dec(totales.gestoria), dec(incluirSeguroVida ? (totales.seguroVidaEmp || 0) : 0), dec(totales.exento || 0), dec(totales.totalCosteEmpresa),   // v181
     ].join(sep));
     lines.push([""].join(sep));
 
@@ -8887,6 +8899,7 @@ function CosteEmpresa() {
         <td class="n ${f.solidaridad === 0 ? 'z' : 'p'}">${f.solidaridad === 0 ? "—" : fmt(f.solidaridad)}</td>
         <td class="n ${f.irpfVivienda === 0 ? 'z' : 'o'}">${f.irpfVivienda === 0 ? "—" : fmt(f.irpfVivienda)}</td>
         <td class="n ${incluirGestoria ? 'g' : 'z'}" style="${incluirGestoria ? '' : 'text-decoration:line-through'}">${fmt(f.gestoria)}</td>
+        <td class="n ${incluirSeguroVida && (f.seguroVidaEmp || 0) > 0 ? 'g' : 'z'}" style="${incluirSeguroVida ? '' : 'text-decoration:line-through'}">${(f.seguroVidaEmp || 0) === 0 ? "—" : fmt(f.seguroVidaEmp)}</td>
         <td class="n ${(f.exento || 0) === 0 ? 'z' : 'red'}">${(f.exento || 0) === 0 ? "—" : "-" + fmt(f.exento)}</td>
         <td class="n red"><b>${fmt(f.totalCosteEmpresa)}</b></td>
         <td class="n gold" style="background:#f2f5f7;border-left:2px solid #1a1a1a"><b>${fmt(f.total + f.totalCosteEmpresa)}</b></td>
@@ -9045,6 +9058,7 @@ function CosteEmpresa() {
         <th>Solidaridad</th>
         <th>IRPF Viv<span class="pct">${irpfActivo && pctIRPFNum > 0 ? pctIRPFNum + "%" : "—"}</span></th>
         <th>Gestoría</th>
+        <th>Seguro V.<span class="pct">empresa</span></th>
         <th class="red">Exento</th>
         <th class="red">TOTAL</th>
         <th style="background:#1a1a1a;color:#fff;border-left:2px solid #1a1a1a">TOTAL MES</th>
@@ -9061,6 +9075,7 @@ function CosteEmpresa() {
         <td class="n p">${totales.solidaridad === 0 ? "—" : fmt(totales.solidaridad)}</td>
         <td class="n o">${totales.irpfVivienda === 0 ? "—" : fmt(totales.irpfVivienda)}</td>
         <td class="n ${incluirGestoria ? 'g' : 'z'}" style="${incluirGestoria ? '' : 'text-decoration:line-through'}">${fmt(totales.gestoria)}</td>
+        <td class="n ${incluirSeguroVida && (totales.seguroVidaEmp || 0) > 0 ? 'g' : 'z'}" style="${incluirSeguroVida ? '' : 'text-decoration:line-through'}">${(totales.seguroVidaEmp || 0) === 0 ? "—" : fmt(totales.seguroVidaEmp)}</td>
         <td class="n red">${(totales.exento || 0) === 0 ? "—" : "-" + fmt(totales.exento)}</td>
         <td class="n red">${fmt(totales.totalCosteEmpresa)}</td>
         <td class="n gold" style="background:#1a1a1a;color:#fff;border-left:2px solid #1a1a1a"><b>${fmt(totales.total + totales.totalCosteEmpresa)}</b></td>
@@ -9076,6 +9091,7 @@ function CosteEmpresa() {
     · <b>Solidaridad</b> (tramos 0,97% / 1,15% / 1,33%): sobre exceso de (TOTAL − indemnización − vacaciones* − horas extra) sobre 5.101,20 €.<br/>
     · <b>Indemnización</b>: NO genera SS ni IMEI.<br/>
     · <b>Gestoría</b>: primer mes 32 € (alta + nómina), resto 26 €.<br/>
+    · <b>Seguro de vida empresa</b>: importe mensual × fracción del mes. Lo paga la empresa y cotiza (entra en las bases de SS, IMEI y Solidaridad).<br/>
     <span style="color:#888;font-size:8px">* Vacaciones prorrateadas (mes a mes) → van dentro del pool topado de SS Principal y no se restan. Vacaciones "al final" → se restan del pool y generan su propia SS Vacaciones (sin topar) el último mes.</span>
   </div>
 
@@ -9506,6 +9522,46 @@ function CosteEmpresa() {
 
           </div>
 
+          {/* v181: Seguro de vida empresa — importe + interruptor incluir en total */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 8 }}>
+            <div style={{ background: "#f2f5f7", border: "1px solid #d5d9dc", borderRadius: 8, padding: "12px 16px", display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: "#1a1a1a", letterSpacing: "0.05em", fontFamily: "'Inter', sans-serif" }}>
+                Seguro de vida
+              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+                <label style={{ fontSize: 9, color: "#666", textTransform: "uppercase", letterSpacing: "0.1em" }}>Importe mensual:</label>
+                <input
+                  type="text"
+                  value={seguroVidaEmp}
+                  onChange={e => {
+                    const v = e.target.value.replace(",", ".");
+                    if (v === "" || /^\d*\.?\d*$/.test(v)) setSeguroVidaEmp(v);
+                  }}
+                  placeholder="ej: 30"
+                  style={{ width: 70, padding: "5px 8px", border: "1px solid #d5d9dc", borderRadius: 4, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", fontSize: 11, fontWeight: 700, textAlign: "right" }}
+                />
+                <span style={{ fontSize: 11, color: "#666", fontWeight: 700 }}>€</span>
+              </div>
+              <div style={{ fontSize: 9, color: "#666", marginTop: 4, width: "100%", lineHeight: 1.4 }}>
+                Lo paga la empresa y cotiza. Prorrateado por la fracción de cada mes
+              </div>
+            </div>
+            <div style={{ background: "#f2f5f7", border: "1px solid #d5d9dc", borderRadius: 8, padding: "12px 16px", display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", flex: "0 0 auto" }}>
+                <span style={{ position: "relative", display: "inline-block", width: 38, height: 20, background: incluirSeguroVida ? "#4ec9b8" : "#bbb", borderRadius: 10, transition: "background 0.15s" }}>
+                  <span style={{ position: "absolute", top: 2, left: incluirSeguroVida ? 20 : 2, width: 16, height: 16, background: "#f2f5f7", borderRadius: "50%", transition: "left 0.15s" }} />
+                </span>
+                <input type="checkbox" checked={incluirSeguroVida} onChange={e => setIncluirSeguroVida(e.target.checked)} style={{ display: "none" }} />
+                <span style={{ fontSize: 12, fontWeight: 700, color: "#1a1a1a", letterSpacing: "0.05em", fontFamily: "'Inter', sans-serif" }}>
+                  Incluir Seguro de vida en total
+                </span>
+              </label>
+              <div style={{ fontSize: 9, color: "#666", marginTop: 4, width: "100%", lineHeight: 1.4 }}>
+                {incluirSeguroVida ? "Cotiza y se suma al coste total de empresa" : "Aparece pero no cotiza ni suma al total"}
+              </div>
+            </div>
+          </div>
+
           {/* Toggle Baja médica (importe exento de SS/IMEI/Solidaridad) */}
           <div style={{ background: "#f2f5f7", border: "1px solid #d5d9dc", borderRadius: 8, padding: "12px 16px", marginTop: 8 }}>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
@@ -9664,8 +9720,12 @@ function CosteEmpresa() {
             const aplicaExencion = bajaActiva && importeExentoNum > 0 && claveMes && mesesExentos[claveMes];
             const exentoMes = aplicaExencion ? importeExentoNum : 0;
 
+            // v181: seguro de vida empresa del mes (si está desactivado, no cotiza ni suma)
+            const seguroVidaEmpMes = (parseFloat(seguroVidaEmp) || 0) * (Number(mes.fraccion) || 0);
+            const seguroVidaEmpAplicado = incluirSeguroVida ? seguroVidaEmpMes : 0;
+
             const ce = calcularCosteEmpresaMes({
-              total,
+              total: total + seguroVidaEmpAplicado,   // v181: cotiza
               vacaciones: mes.vac40 || 0,
               vacDisfrutadas: mes.vdShow || 0,
               indem: mes.indem40 || 0,
@@ -9679,7 +9739,7 @@ function CosteEmpresa() {
               incluirGestoria,
               vacAcumulada: d.vacAcumulada || false,
             });
-            return { mes: mes.mes, claveMes, ...ce, total };
+            return { mes: mes.mes, claveMes, ...ce, total, seguroVidaEmp: seguroVidaEmpMes, totalCosteEmpresa: ce.totalCosteEmpresa + seguroVidaEmpAplicado };   // v181
           });
 
           // Totales
@@ -9691,9 +9751,10 @@ function CosteEmpresa() {
             solidaridad: acc.solidaridad + f.solidaridad,
             irpfVivienda: acc.irpfVivienda + f.irpfVivienda,
             gestoria: acc.gestoria + f.gestoria,
+            seguroVidaEmp: acc.seguroVidaEmp + (f.seguroVidaEmp || 0),   // v181
             exento: acc.exento + (f.exento || 0),
             totalCosteEmpresa: acc.totalCosteEmpresa + f.totalCosteEmpresa,
-          }), { ssPrincipal: 0, ssVacaciones: 0, ssHorasExtra: 0, imei: 0, solidaridad: 0, irpfVivienda: 0, gestoria: 0, exento: 0, totalCosteEmpresa: 0 });
+          }), { ssPrincipal: 0, ssVacaciones: 0, ssHorasExtra: 0, imei: 0, solidaridad: 0, irpfVivienda: 0, gestoria: 0, seguroVidaEmp: 0, exento: 0, totalCosteEmpresa: 0 });
 
           const cellNum = (v, color) => (
             <td style={{ padding: "7px 5px", textAlign: "right", color: v === 0 ? "#ccc" : (color || "#1a1a1a"), fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>
@@ -9720,6 +9781,7 @@ function CosteEmpresa() {
                       <th style={{ padding: "8px 5px", textAlign: "right", fontSize: 9, letterSpacing: "0.04em", textTransform: "uppercase", color: "#6a2020", fontWeight: 700, borderBottom: "1px solid #d8b0b0", whiteSpace: "nowrap" }}>Solidaridad</th>
                       <th style={{ padding: "8px 5px", textAlign: "right", fontSize: 9, letterSpacing: "0.04em", textTransform: "uppercase", color: "#6a2020", fontWeight: 700, borderBottom: "1px solid #d8b0b0", whiteSpace: "nowrap" }}>IRPF Viv<br/><span style={{ fontWeight: 400, fontSize: 8, color: "#a04545" }}>{irpfActivo && pctIRPFNum > 0 ? `${pctIRPFNum}%` : "—"}</span></th>
                       <th style={{ padding: "8px 5px", textAlign: "right", fontSize: 9, letterSpacing: "0.04em", textTransform: "uppercase", color: "#6a2020", fontWeight: 700, borderBottom: "1px solid #d8b0b0", whiteSpace: "nowrap" }}>Gestoría</th>
+                      <th style={{ padding: "8px 5px", textAlign: "right", fontSize: 9, letterSpacing: "0.04em", textTransform: "uppercase", color: "#6a2020", fontWeight: 700, borderBottom: "1px solid #d8b0b0", whiteSpace: "nowrap" }}>Seguro Vida<br/><span style={{ fontWeight: 400, fontSize: 8, color: "#a04545" }}>empresa</span></th>{/* v181 */}
                       <th style={{ padding: "8px 5px", textAlign: "right", fontSize: 9, letterSpacing: "0.04em", textTransform: "uppercase", color: "#a04545", fontWeight: 700, borderBottom: "1px solid #d8b0b0", whiteSpace: "nowrap" }}>TOTAL</th>
                     </tr>
                   </thead>
@@ -9734,6 +9796,7 @@ function CosteEmpresa() {
                         {cellNum(f.solidaridad, "#6a3a9a")}
                         {cellNum(f.irpfVivienda, "#b07030")}
                         <td style={{ padding: "7px 5px", textAlign: "right", color: incluirGestoria ? "#4ec9b8" : "#bbb", textDecoration: incluirGestoria ? "none" : "line-through", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{fmt(f.gestoria)}</td>
+                        <td style={{ padding: "7px 5px", textAlign: "right", color: (f.seguroVidaEmp || 0) === 0 ? "#ccc" : (incluirSeguroVida ? "#4ec9b8" : "#bbb"), textDecoration: incluirSeguroVida ? "none" : "line-through", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{(f.seguroVidaEmp || 0) === 0 ? "—" : fmt(f.seguroVidaEmp)}</td>{/* v181 */}
                         <td style={{ padding: "7px 5px", textAlign: "right", fontWeight: 700, color: "#a04545", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{fmt(f.totalCosteEmpresa)}</td>
                       </tr>
                     ))}
@@ -9748,6 +9811,7 @@ function CosteEmpresa() {
                       {cellNum(T.solidaridad, "#6a3a9a")}
                       {cellNum(T.irpfVivienda, "#b07030")}
                       <td style={{ padding: "9px 5px", textAlign: "right", fontWeight: 700, color: incluirGestoria ? "#4ec9b8" : "#bbb", textDecoration: incluirGestoria ? "none" : "line-through", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{fmt(T.gestoria)}</td>
+                      <td style={{ padding: "9px 5px", textAlign: "right", fontWeight: 700, color: (T.seguroVidaEmp || 0) === 0 ? "#ccc" : (incluirSeguroVida ? "#4ec9b8" : "#bbb"), textDecoration: incluirSeguroVida ? "none" : "line-through", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{(T.seguroVidaEmp || 0) === 0 ? "—" : fmt(T.seguroVidaEmp)}</td>{/* v181 */}
                       <td style={{ padding: "9px 5px", textAlign: "right", fontWeight: 700, color: "#a04545", fontSize: 12, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>{fmt(T.totalCosteEmpresa)}</td>
                     </tr>
                   </tfoot>
@@ -9763,6 +9827,7 @@ function CosteEmpresa() {
                 · <strong>Solidaridad</strong> (tramos 0,97% / 1,15% / 1,33%): sobre exceso de (TOTAL − indemnización − vacaciones* − horas extra) sobre 5.101,20 €.<br/>
                 · <strong>Indemnización</strong>: NO genera SS ni IMEI.<br/>
                 · <strong>Gestoría</strong>: primer mes 32 € (alta + nómina), resto 26 €.<br/>
+                · <strong>Seguro de vida empresa</strong>: importe mensual × fracción del mes. Lo paga la empresa y cotiza (entra en las bases de SS, IMEI y Solidaridad).<br/>
                 <span style={{ color: "#999", fontSize: 8.5, fontStyle: "italic" }}>* Vacaciones prorrateadas (mes a mes) → van dentro del pool topado de SS Principal y no se restan. Vacaciones "al final" → se restan del pool y generan su propia SS Vacaciones (sin topar) el último mes.</span>
               </div>
 
