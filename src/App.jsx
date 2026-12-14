@@ -15,7 +15,7 @@ const ProyectoContext = createContext(null); // v45: proyecto activo (id, nombre
 // 2027: pendiente de publicación oficial — añadir aquí cuando se publique.
 
 // v57: versión visible de la app (banner, login, selector de proyecto)
-const APP_VERSION = "v179";   // v179: cálculo inverso semanal (vacaciones, finiquito, 40H)
+const APP_VERSION = "v180";   // v180: salario calculado del inverso en perfiles guardados y precios over45/festivo45
 
 // v167: jornadas especiales y festivos trabajados NO suman en el PDF del
 // trabajador: dependen de que ese día se decida trabajar, así que no están
@@ -3852,7 +3852,7 @@ function App45({ modoTab = "iruna45" }) {
   //   salario45 / 30 * 7 / 45 * 1,5
   // Sale más caro que la hora ordinaria; es el precio que se negocia aparte para
   // las horas que superan las que marca el calendario. No toca el cálculo vigente.
-  const over45PrecioCalc = es40h ? 0 : ((Number(salario45) || 0) / 30 * 7 / 45) * 1.5;
+  const over45PrecioCalc = es40h ? 0 : (salario45efectivo / 30 * 7 / 45) * 1.5;   // v180: salario calculado si hay inverso
   const over45Precio = es40h ? 0
     : (over45PrecioManual !== "" && over45PrecioManual !== null && !isNaN(parseFloat(over45PrecioManual))
         ? parseFloat(over45PrecioManual)
@@ -3864,7 +3864,7 @@ function App45({ modoTab = "iruna45" }) {
 
   // v150: valor del festivo trabajado. Ordinario = salarioDia (base 40h) x 1,75.
   // Pactado = salario pactado ÍNTEGRO / 30 x 1,75. Solo en 45H.
-  const festivo45PrecioCalc = es40h ? 0 : ((Number(salario45) || 0) / 30) * 1.75;
+  const festivo45PrecioCalc = es40h ? 0 : (salario45efectivo / 30) * 1.75;   // v180: salario calculado si hay inverso
   const festivo45Aplica = !es40h && festivo45Activo;
   const valorFestivoOrdinario = salarioDia * 1.75;
   const valorFestivo45 = festivo45Aplica
@@ -5000,7 +5000,10 @@ ${docHTML}
             onPerfilesActualizados={setPerfilesLista}
             onPerfilEnEdicionCambio={setPerfilEnEdicionEstado}
             datosActuales={{
-              proyecto, productora, nombre, puesto, codigoContable, departamento, esFijoDiscontinuo, hxPorRodaje40, salario45, horasRef, modoInverso45, objetivoSemanal45,
+              proyecto, productora, nombre, puesto, codigoContable, departamento, esFijoDiscontinuo, hxPorRodaje40, horasRef, modoInverso45, objetivoSemanal45,
+              // v180: con cálculo inverso se guarda como salario pactado el CALCULADO, para que
+              // Excel Master, listado, Coste de Empresa y tarjetas muestren el salario real
+              salario45: (modoInverso45 && p45Inverso) ? String(Math.round(p45Inverso * 100) / 100) : salario45,
               fechaInicio, fechaFin, fechasPendientes, vacAcumulada, indemAcumulada, finiquitoAparte,
               horasPorMes, vacDiasPorMes, festivosPorMes, jornadasEspecialesPorMes, festivosActivos, comidaDiasPorMes,
               // v150: horas over 45h y festivo pactado
