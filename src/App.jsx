@@ -15,7 +15,7 @@ const ProyectoContext = createContext(null); // v45: proyecto activo (id, nombre
 // 2027: pendiente de publicación oficial — añadir aquí cuando se publique.
 
 // v57: versión visible de la app (banner, login, selector de proyecto)
-const APP_VERSION = "v181";   // v181: seguro de vida como coste de empresa
+const APP_VERSION = "v182";   // v182: interruptor "Vacaciones y finiquito aparte"
 
 // v167: jornadas especiales y festivos trabajados NO suman en el PDF del
 // trabajador: dependen de que ese día se decida trabajar, así que no están
@@ -3368,6 +3368,10 @@ function App45({ modoTab = "iruna45" }) {
   const [vacAcumulada,     setVacAcumulada]    = useState(false);
   const [indemAcumulada,   setIndemAcumulada]  = useState(false);
   const [finiquitoAparte,  setFiniquitoAparte] = useState(false); // v90: si ON, indemnización NO se descuenta del salario pactado (se paga aparte al final)
+  // v182: si ON, el salario pactado NO incluye vacaciones ni indemnización: ambas se calculan
+  // sobre la base y se pagan por encima. Fuerza "Finiquito aparte" mientras está activo.
+  const [vacFinAparte,     setVacFinAparte]    = useState(false);
+  const finiquitoAparteEf = finiquitoAparte || vacFinAparte; // v182: finiquito aparte efectivo
 
   // v90: cuando "finiquito aparte" está ON, forzar indemAcumulada = true (siempre se paga al final)
   useEffect(() => {
@@ -3792,7 +3796,8 @@ function App45({ modoTab = "iruna45" }) {
     if (es40h) {
       // v179: 40H — mismo divisor y factor de indemnización que la tabla
       const fIndem40 = esFijoDiscontinuo ? FACTOR_INDEM_FIJO_DISC : FACTOR_INDEM_DIA;
-      const div40 = finiquitoAparte
+      const div40 = vacFinAparte ? 1   // v182: vacaciones y finiquito aparte → pactado = base
+        : finiquitoAparteEf
         ? (1 + 1/DIVISOR_VAC)
         : (1 + 1/DIVISOR_VAC + fIndem40/30);
       const kMesBruto = 1 + 1/DIVISOR_VAC + fIndem40/30;   // base + vac + indem por mes completo
@@ -3803,8 +3808,11 @@ function App45({ modoTab = "iruna45" }) {
       const divRef = 1 + FACTOR_HX * horasRef;
       // v179: con "Finiquito aparte" la indemnización no cuenta para el Plus de
       // Actividad, pero se paga al final: se suma aparte.
-      const kNat = finiquitoAparte ? FACTOR_BASE * (1 + 1/DIVISOR_VAC) : K_BASE_45;
-      const kIndemAparte = finiquitoAparte ? FACTOR_BASE * FACTOR_INDEM_DIA / 30 : 0;
+      // v182: con "Vacaciones y finiquito aparte" tampoco las vacaciones cuentan para el Plus de Actividad
+      const kNat = vacFinAparte ? FACTOR_BASE
+                 : finiquitoAparteEf ? FACTOR_BASE * (1 + 1/DIVISOR_VAC) : K_BASE_45;
+      const kIndemAparte = (finiquitoAparteEf ? FACTOR_BASE * FACTOR_INDEM_DIA / 30 : 0)
+                         + (vacFinAparte ? FACTOR_BASE / DIVISOR_VAC : 0);   // v182: vacaciones aparte
       K_total = p.desglose.reduce((sum, d, i) => {
         // v179: mismas horas que la tabla (si el mes está vacío, L-V × 5)
         const v = horasPorMes[i];
@@ -3832,7 +3840,8 @@ function App45({ modoTab = "iruna45" }) {
   // y también el divisor 40H para que Base + Vac + Indem siga dando el salario pactado
   const factorIndemActivo = (es40h && esFijoDiscontinuo) ? FACTOR_INDEM_FIJO_DISC : FACTOR_INDEM_DIA;
   // v90: si finiquitoAparte, el divisor NO incluye el término de indem (base+vac = salario pactado; indem se paga aparte)
-  const DIVISOR_40H_ACTIVO = finiquitoAparte
+  const DIVISOR_40H_ACTIVO = vacFinAparte ? 1   // v182: pactado = base; vac e indem van por encima
+    : finiquitoAparteEf
     ? (1 + 1/DIVISOR_VAC)                              // v90: sin indem
     : (1 + 1/DIVISOR_VAC + factorIndemActivo/30);       // comportamiento actual
   const baseRef    = es40h
@@ -3939,10 +3948,10 @@ function App45({ modoTab = "iruna45" }) {
     const base40  = baseRef * d.fraccion;
     const vac40   = vacAcumulada  ? (esUltimo ? totalVac45   : 0) : vacNat;
     // v90: si finiquitoAparte, indem SIEMPRE va al final (no prorrateada) y no descuenta del pactado mensual
-    const indem40 = (indemAcumulada || finiquitoAparte) ? (esUltimo ? totalIndem45 : 0) : indemNat;
+    const indem40 = (indemAcumulada || finiquitoAparteEf) ? (esUltimo ? totalIndem45 : 0) : indemNat;   // v182: Ef
     const cobroHx = vHoraEx * hMes;
     // v90: si finiquitoAparte, cobroNatural NO incluye indemNat (para que plusAct no lo descuente del pactado)
-    const cobroNatural = base40 + vacNat + (finiquitoAparte ? 0 : indemNat) + cobroHx;
+    const cobroNatural = base40 + (vacFinAparte ? 0 : vacNat) + (finiquitoAparteEf ? 0 : indemNat) + cobroHx;   // v182
     const objetivo     = salario45efectivo * d.fraccion;
     const plusAct      = Math.max(0, objetivo - cobroNatural);
     const vdShow   = vacAcumulada ? (esUltimo ? totalVdImporte : 0) : (importeVdMes[i]||0);
@@ -5004,7 +5013,7 @@ ${docHTML}
               // v180: con cálculo inverso se guarda como salario pactado el CALCULADO, para que
               // Excel Master, listado, Coste de Empresa y tarjetas muestren el salario real
               salario45: (modoInverso45 && p45Inverso) ? String(Math.round(p45Inverso * 100) / 100) : salario45,
-              fechaInicio, fechaFin, fechasPendientes, vacAcumulada, indemAcumulada, finiquitoAparte,
+              fechaInicio, fechaFin, fechasPendientes, vacAcumulada, indemAcumulada, finiquitoAparte, vacFinAparte, /* v182 */
               horasPorMes, vacDiasPorMes, festivosPorMes, jornadasEspecialesPorMes, festivosActivos, comidaDiasPorMes,
               // v150: horas over 45h y festivo pactado
               over45Activo, over45PrecioManual, over45PorMes,
@@ -5056,6 +5065,7 @@ ${docHTML}
               if (d.vacAcumulada !== undefined) setVacAcumulada(d.vacAcumulada);
               if (d.indemAcumulada !== undefined) setIndemAcumulada(d.indemAcumulada);
               if (d.finiquitoAparte !== undefined) setFiniquitoAparte(d.finiquitoAparte); // v90
+              setVacFinAparte(!!d.vacFinAparte); // v182: perfiles antiguos → apagado
               perfilCargadoRef.current = true; // v87: hay perfil cargado, no aplicar defaults del proyecto
               // v86: si el proyecto tiene modos definidos y difieren, preguntar si actualizar
               const calProy = proyectoActivoCtx?.__calendario;
@@ -5572,8 +5582,10 @@ ${docHTML}
           <div style={P}>
             <div style={ST}>▸ Modo de Pago</div>
             <Toggle label="Vacaciones al final"    value={vacAcumulada}   onChange={(v)=>{ modosToggleadoManualRef.current.vac = true; setVacAcumulada(v); }}   sublabel={vacAcumulada?"Total vacaciones en última nómina":"Prorrateadas cada mes"} />
-            <Toggle label="Indemnización al final" value={indemAcumulada || finiquitoAparte} onChange={(v)=>{ modosToggleadoManualRef.current.ind = true; setIndemAcumulada(v); }} sublabel={finiquitoAparte ? "Forzado por 'Finiquito aparte'" : (indemAcumulada?"Total indemnización en última nómina":"Prorrateada cada mes")} disabled={finiquitoAparte} />
-            <Toggle label="Finiquito aparte del salario pactado" value={finiquitoAparte} onChange={setFiniquitoAparte} sublabel={finiquitoAparte?"Salario pactado NO incluye indemnización (se paga aparte)":"Salario pactado incluye indemnización prorrateada"} />
+            <Toggle label="Indemnización al final" value={indemAcumulada || finiquitoAparteEf} onChange={(v)=>{ modosToggleadoManualRef.current.ind = true; setIndemAcumulada(v); }} sublabel={finiquitoAparteEf ? "Forzado por 'Finiquito aparte'" : (indemAcumulada?"Total indemnización en última nómina":"Prorrateada cada mes")} disabled={finiquitoAparteEf} />
+            <Toggle label="Finiquito aparte del salario pactado" value={finiquitoAparteEf} onChange={(v)=>{ if (vacFinAparte) return; setFiniquitoAparte(v); }} sublabel={vacFinAparte ? "Forzado por 'Vacaciones y finiquito aparte'" : (finiquitoAparte?"Salario pactado NO incluye indemnización (se paga aparte)":"Salario pactado incluye indemnización prorrateada")} />
+            {/* v182: vacaciones y finiquito aparte del salario pactado */}
+            <Toggle label="Vacaciones y finiquito aparte" value={vacFinAparte} onChange={setVacFinAparte} sublabel={vacFinAparte ? "Salario pactado NO incluye vacaciones ni indemnización: se pagan aparte" : "Salario pactado incluye vacaciones e indemnización"} />
             <div style={{ fontSize:9, color:"#888", fontFamily:"'Inter', -apple-system, BlinkMacSystemFont, sans-serif", marginTop:4, padding:"6px 10px", background:"#dfe4e8", borderRadius:4, border:"1px solid #d5d9dc" }}>
               ℹ Las horas extra siempre se cobran el mes que se generan
             </div>
